@@ -18,14 +18,30 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import java.io.BufferedReader
 import java.io.File
+import java.io.IOException
+import java.io.InputStreamReader
+import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 
-/** Talks to the TV over Wi-Fi using the ADB protocol. Keys are only sent when ready. */
+/**
+ * Talks to the TV over Wi-Fi using the ADB protocol.
+ * Fast path: keeps one "monkey" server running on the TV and sends key presses to it.
+ * Slow path (fallback): "input keyevent", which starts a new Java program on the TV every time.
+ */
 class TvClient(private val dir: File) {
     @Volatile var state = "idle"          // idle, connecting, ready, error
+    @Volatile var mode = "slow"           // fast or slow
+    @Volatile var homePkg = ""
     @Volatile private var host = ""
     @Volatile private var gen = 0
     private var dadb: Dadb? = null
+    private var fwd: AutoCloseable? = null
+    private var sock: Socket? = null
+    private var inp: BufferedReader? = null
+    private var out: OutputStream? = null
     private val lock = Any()
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val queue = Channel<Int>(3)   // small on purpose: no old presses pile up
@@ -35,13 +51,13 @@ class TvClient(private val dir: File) {
             for (code in queue) {
                 if (state != "ready") continue
                 try {
-                    dadb!!.shell("input keyevent $code")
+                    send(code)
                 } catch (e: Exception) {
                     state = "connecting"
                     try {
                         open()
                         state = "ready"
-                        dadb!!.shell("input keyevent $code")
+                        send(code)
                     } catch (e2: Exception) {
                         state = "error"
                     }
@@ -60,13 +76,98 @@ class TvClient(private val dir: File) {
         return AdbKeyPair.read(priv, pub)
     }
 
+    private fun closeFast() {
+        runCatching { sock?.close() }
+        runCatching { fwd?.close() }
+        sock = null; inp = null; out = null; fwd = null
+    }
+
+    private fun probe(): Boolean {
+        return try {
+            val s = Socket()
+            s.connect(InetSocketAddress("127.0.0.1", FWD_PORT), 1000)
+            s.soTimeout = 1500
+            val w = s.getOutputStream()
+            val r = BufferedReader(InputStreamReader(s.getInputStream()))
+            w.write("sleep 1\n".toByteArray())
+            w.flush()
+            if (r.readLine() == "OK") {
+                sock = s; out = w; inp = r
+                true
+            } else {
+                s.close()
+                false
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun startFast(d: Dadb): Boolean {
+        return try {
+            fwd = d.tcpForward(FWD_PORT, 1080)
+            if (probe()) return true
+            val starters = listOf(
+                "nohup monkey --port 1080 >/dev/null 2>&1 &",
+                "monkey --port 1080 >/dev/null 2>&1 &"
+            )
+            for (cmd in starters) {
+                d.shell(cmd)
+                for (i in 0 until 8) {
+                    Thread.sleep(600)
+                    if (probe()) return true
+                }
+            }
+            false
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private fun open() {
         synchronized(lock) {
+            closeFast()
             runCatching { dadb?.close() }
-            val d = Dadb.create(host, 5555, keyPair())
+            val d = Dadb.create(host, 5555, keyPair(), connectTimeout = 5000)
             d.shell("echo ok")
             dadb = d
+            mode = if (startFast(d)) "fast" else "slow"
         }
+    }
+
+    private fun goHome() {
+        val d = dadb ?: throw IllegalStateException("not connected")
+        val p = homePkg
+        val cmd = "am start -a android.intent.action.MAIN -c android.intent.category.HOME" +
+            (if (p.isNotEmpty()) " -p $p" else "")
+        val r = d.shell(cmd)
+        if (r.exitCode != 0 || r.output.contains("Error")) d.shell("input keyevent 3")
+    }
+
+    private fun send(code: Int) {
+        if (code == 3) { goHome(); return }
+        val w = out
+        val r = inp
+        if (mode == "fast" && w != null && r != null) {
+            w.write("press $code\n".toByteArray())
+            w.flush()
+            val line = r.readLine() ?: throw IOException("closed")
+            if (line.startsWith("OK")) return
+        }
+        val d = dadb ?: throw IllegalStateException("not connected")
+        d.shell("input keyevent $code")
+    }
+
+    fun detectHomes(): List<String> {
+        val d = dadb ?: return emptyList()
+        val q = "-a android.intent.action.MAIN -c android.intent.category.HOME"
+        val text = try {
+            d.shell("cmd package query-activities --brief $q || pm query-activities --brief $q").output
+        } catch (e: Exception) {
+            return emptyList()
+        }
+        val re = Regex("""^[\w.]+/[\w.$]+$""")
+        return text.lines().map { it.trim() }.filter { re.matches(it) }.map { it.substringBefore('/') }.distinct()
     }
 
     fun connect(ip: String) {
@@ -86,6 +187,10 @@ class TvClient(private val dir: File) {
     fun press(code: Int) {
         if (state == "ready") queue.trySend(code)
     }
+
+    companion object {
+        const val FWD_PORT = 15870
+    }
 }
 
 class MainActivity : Activity() {
@@ -100,6 +205,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("tv", MODE_PRIVATE)
         tv = TvClient(filesDir)
+        tv.homePkg = prefs.getString("home", "") ?: ""
         web = WebView(this)
         web.setBackgroundColor(Color.parseColor("#070A16"))
         web.overScrollMode = View.OVER_SCROLL_NEVER
@@ -130,6 +236,28 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun status(): String = tv.state
+
+        @JavascriptInterface
+        fun mode(): String = tv.mode
+
+        @JavascriptInterface
+        fun getHome(): String = prefs.getString("home", "") ?: ""
+
+        @JavascriptInterface
+        fun setHome(p: String) {
+            val v = p.filter { it.isLetterOrDigit() || it == '.' || it == '_' }
+            prefs.edit().putString("home", v).apply()
+            tv.homePkg = v
+        }
+
+        @JavascriptInterface
+        fun detectHomes() {
+            Thread {
+                val list = tv.detectHomes()
+                val json = list.joinToString(",", "[", "]") { "\"" + it + "\"" }
+                web.post { web.evaluateJavascript("window.onHomes&&window.onHomes($json)", null) }
+            }.start()
+        }
 
         @JavascriptInterface
         fun getIp(): String = ip()

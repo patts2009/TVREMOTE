@@ -150,6 +150,8 @@ input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:1.45rem;he
 .pill{padding:.58rem 1.05rem;border-radius:999px;background:var(--acc);color:#fff;font-weight:600;font-size:.82rem;
   box-shadow:0 8px 20px rgba(var(--a1rgb),.3),inset 0 1px 0 rgba(255,255,255,.45)}
 .ghost{padding:.55rem 1rem;border-radius:999px;border:1px solid var(--gb);font-size:.82rem;color:var(--mut)}
+[hidden]{display:none!important}
+.hl{flex-direction:column;align-items:stretch;gap:.5rem}
 html[data-anim=false] *{transition:none!important;animation:none!important}
 </style>
 </head>
@@ -230,6 +232,8 @@ html[data-anim=false] *{transition:none!important;animation:none!important}
     <div class="grp"><span class="lab">TV connection</span>
       <div class="card glass" style="--i:0">
         <div class="row"><input class="in" id="ip" inputmode="decimal" autocomplete="off" placeholder="192.168.1.4"><button class="pill btn" id="conn">Connect</button></div>
+        <div class="row"><span class="rl">Home launcher</span><button class="ghost btn" id="findHome">Auto</button></div>
+        <div class="row hl" id="homeList" hidden></div>
         <div class="note">First time only: the TV asks to allow this phone. Plug in a USB mouse, tick “Always allow”, then click OK.</div>
       </div>
     </div>
@@ -302,7 +306,8 @@ $$('[data-k]').forEach(b=>{
 });
 
 /* settings */
-const openSheet=()=>{document.body.classList.add('open');$('#ip').value=A.getIp()};
+const homeLabel=()=>{const h=A.getHome?A.getHome():'';$('#findHome').textContent=h?h.split('.').slice(-2).join('.'):'Auto'};
+const openSheet=()=>{document.body.classList.add('open');$('#ip').value=A.getIp();homeLabel()};
 const closeSheet=()=>document.body.classList.remove('open');
 $('#openSet').onclick=openSheet;$('#closeSet').onclick=closeSheet;$('#scrim').onclick=closeSheet;
 window.__back=()=>{if(document.body.classList.contains('open')){closeSheet();return true}return false};
@@ -316,12 +321,16 @@ document.addEventListener('click',e=>{
 $$('input[type=range]').forEach(r=>r.addEventListener('input',()=>{S[r.dataset.key]=+r.value;apply()}));
 ['pointerdown','pointerup','pointercancel','pointerleave'].forEach(n=>$$('#sheet .btn').forEach(b=>b.addEventListener(n,e=>b.classList.toggle('down',n==='pointerdown'))));
 
+$('#findHome').onclick=()=>{const l=$('#homeList');l.hidden=false;l.innerHTML='<span class="note" style="padding:0">Looking…</span>';if(A.detectHomes)A.detectHomes();else window.onHomes([])};
+window.onHomes=list=>{$('#homeList').innerHTML=['',...list].map(p=>`<button class="ghost btn" data-p="${p}">${p||'Auto (system default)'}</button>`).join('')};
+$('#homeList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;A.setHome&&A.setHome(b.dataset.p);homeLabel();$('#homeList').hidden=true});
+
 /* connection status */
 let last='',since=Date.now();
 function poll(){
   const s=A.status();if(s!==last){last=s;since=Date.now()}
   let t,c;
-  if(s==='ready'){t='Connected';c='ok'}
+  if(s==='ready'){t=(A.mode&&A.mode()==='slow')?'Connected · slow':'Connected';c='ok'}
   else if(s==='error'){t='Offline · tap to retry';c='err'}
   else{t=Date.now()-since>3500?'Allow on your TV…':'Connecting…';c='wait'}
   $('#st').textContent=t;$('#chip').dataset.s=c;
