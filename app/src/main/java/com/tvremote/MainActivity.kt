@@ -9,6 +9,8 @@ import android.os.Build
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebViewClient
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import dadb.AdbKeyPair
@@ -17,14 +19,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.BufferedReader
 import java.io.File
 import java.io.IOException
 import java.io.InputStreamReader
 import java.io.OutputStream
+import java.net.ConnectException
+import java.net.Inet4Address
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.Socket
+import java.util.Collections
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Talks to the TV over Wi-Fi using the ADB protocol.
@@ -32,9 +42,13 @@ import java.net.Socket
  * Slow path (fallback): "input keyevent", which starts a new Java program on the TV every time.
  */
 class TvClient(private val dir: File) {
-    @Volatile var state = "idle"          // idle, connecting, ready, error
+    @Volatile var state = "idle"          // idle, connecting, waiting, scanning, ready, error
     @Volatile var mode = "slow"           // fast or slow
     @Volatile var homePkg = ""
+    @Volatile var lastError = ""
+    @Volatile var foreground = false
+    @Volatile var onIp: ((String) -> Unit)? = null
+    @Volatile private var lastScan = 0L
     @Volatile private var host = ""
     @Volatile private var gen = 0
     private var dadb: Dadb? = null
@@ -59,12 +73,22 @@ class TvClient(private val dir: File) {
                         state = "ready"
                         send(code)
                     } catch (e2: Exception) {
+                        if (lastError.isEmpty()) lastError = e2.javaClass.simpleName + ": " + e2.message
                         state = "error"
                     }
                 }
                 if (state != "ready") {
                     while (queue.tryReceive().isSuccess) { /* throw away stale presses */ }
                 }
+            }
+        }
+    }
+
+    init {
+        scope.launch {
+            while (true) {
+                delay(5000)
+                if (foreground && host.isNotEmpty() && state == "error") connect(host)
             }
         }
     }
@@ -128,9 +152,29 @@ class TvClient(private val dir: File) {
         synchronized(lock) {
             closeFast()
             runCatching { dadb?.close() }
-            val d = Dadb.create(host, 5555, keyPair(), connectTimeout = 5000)
+            dadb = null
+            mode = "slow"
+            try {
+                Socket().use { it.connect(InetSocketAddress(host, 5555), 2500) }
+            } catch (e: ConnectException) {
+                lastError = "The TV refused the connection on port 5555. Network debugging may be off (it can switch off after a restart)."
+                throw e
+            } catch (e: Exception) {
+                lastError = "Can't reach the TV at $host. Is it on, and is this the right IP?"
+                throw e
+            }
+            state = "waiting"   // TV answered; if it asks for approval, we wait here
+            val d = Dadb.create(host, 5555, keyPair(), connectTimeout = 5000, keepAlive = true)
             d.shell("echo ok")
             dadb = d
+            lastError = ""
+        }
+    }
+
+    private fun upgradeFast(g: Int) {
+        synchronized(lock) {
+            if (g != gen) return
+            val d = dadb ?: return
             mode = if (startFast(d)) "fast" else "slow"
         }
     }
@@ -170,6 +214,37 @@ class TvClient(private val dir: File) {
         return text.lines().map { it.trim() }.filter { re.matches(it) }.map { it.substringBefore('/') }.distinct()
     }
 
+    private fun localPrefix(): String? {
+        for (ni in Collections.list(NetworkInterface.getNetworkInterfaces())) {
+            for (a in Collections.list(ni.inetAddresses)) {
+                if (a is Inet4Address && !a.isLoopbackAddress && a.isSiteLocalAddress) {
+                    return a.hostAddress?.substringBeforeLast('.')
+                }
+            }
+        }
+        return null
+    }
+
+    /** Looks for devices on this Wi-Fi that have port 5555 open (your TV). */
+    fun scan(): List<String> {
+        val prefix = localPrefix() ?: return emptyList()
+        val found = ConcurrentLinkedQueue<String>()
+        val pool = Executors.newFixedThreadPool(64)
+        for (i in 1..254) {
+            pool.execute {
+                val ip = "$prefix.$i"
+                try {
+                    Socket().use { it.connect(InetSocketAddress(ip, 5555), 700) }
+                    found.add(ip)
+                } catch (e: Exception) {
+                }
+            }
+        }
+        pool.shutdown()
+        pool.awaitTermination(15, TimeUnit.SECONDS)
+        return found.toList().sorted()
+    }
+
     fun connect(ip: String) {
         host = ip
         val g = ++gen
@@ -178,8 +253,25 @@ class TvClient(private val dir: File) {
             try {
                 open()
                 if (g == gen) state = "ready"
+                upgradeFast(g)
             } catch (e: Exception) {
-                if (g == gen) state = "error"
+                if (g != gen) return@launch
+                if (lastError.isEmpty()) lastError = e.javaClass.simpleName + ": " + e.message
+                state = "error"
+                if (System.currentTimeMillis() - lastScan > 60000) {
+                    lastScan = System.currentTimeMillis()
+                    val msg = lastError
+                    state = "scanning"
+                    val found = scan()
+                    if (g != gen) return@launch
+                    lastError = msg
+                    if (found.size == 1 && found[0] != ip) {
+                        onIp?.invoke(found[0])
+                        connect(found[0])
+                    } else {
+                        state = "error"
+                    }
+                }
             }
         }
     }
@@ -205,19 +297,42 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = getSharedPreferences("tv", MODE_PRIVATE)
         tv = TvClient(filesDir)
+        tv.onIp = { prefs.edit().putString("ip", it).apply() }
+        val oldHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            if (t.name == "main") {
+                oldHandler?.uncaughtException(t, e)
+            } else {
+                // a background network thread failed: don't crash the app, just reconnect
+                tv.lastError = "Background error: " + e.javaClass.simpleName + ": " + e.message
+                tv.state = "error"
+            }
+        }
         tv.homePkg = prefs.getString("home", "") ?: ""
         web = WebView(this)
         web.setBackgroundColor(Color.parseColor("#070A16"))
         web.overScrollMode = View.OVER_SCROLL_NEVER
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
+        web.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                runOnUiThread { recreate() }
+                return true
+            }
+        }
         web.addJavascriptInterface(Bridge(), "Android")
         setContentView(web)
         web.loadUrl("file:///android_asset/index.html")
     }
 
+    override fun onPause() {
+        super.onPause()
+        tv.foreground = false
+    }
+
     override fun onResume() {
         super.onResume()
+        tv.foreground = true
         if (tv.state == "idle" || tv.state == "error") tv.connect(ip())
     }
 
@@ -239,6 +354,18 @@ class MainActivity : Activity() {
 
         @JavascriptInterface
         fun mode(): String = tv.mode
+
+        @JavascriptInterface
+        fun lastError(): String = tv.lastError
+
+        @JavascriptInterface
+        fun scanTv() {
+            Thread {
+                val list = tv.scan()
+                val json = list.joinToString(",", "[", "]") { "\"" + it + "\"" }
+                web.post { web.evaluateJavascript("window.onTvs&&window.onTvs($json)", null) }
+            }.start()
+        }
 
         @JavascriptInterface
         fun getHome(): String = prefs.getString("home", "") ?: ""

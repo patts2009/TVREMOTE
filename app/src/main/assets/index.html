@@ -232,8 +232,11 @@ html[data-anim=false] *{transition:none!important;animation:none!important}
     <div class="grp"><span class="lab">TV connection</span>
       <div class="card glass" style="--i:0">
         <div class="row"><input class="in" id="ip" inputmode="decimal" autocomplete="off" placeholder="192.168.1.4"><button class="pill btn" id="conn">Connect</button></div>
+        <div class="row"><span class="rl">Find TV on Wi-Fi</span><button class="ghost btn" id="scanBtn">Scan</button></div>
+        <div class="row hl" id="scanList" hidden></div>
         <div class="row"><span class="rl">Home launcher</span><button class="ghost btn" id="findHome">Auto</button></div>
         <div class="row hl" id="homeList" hidden></div>
+        <div class="note" id="err"></div>
         <div class="note">First time only: the TV asks to allow this phone. Plug in a USB mouse, tick “Always allow”, then click OK.</div>
       </div>
     </div>
@@ -325,15 +328,21 @@ $('#findHome').onclick=()=>{const l=$('#homeList');l.hidden=false;l.innerHTML='<
 window.onHomes=list=>{$('#homeList').innerHTML=['',...list].map(p=>`<button class="ghost btn" data-p="${p}">${p||'Auto (system default)'}</button>`).join('')};
 $('#homeList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;A.setHome&&A.setHome(b.dataset.p);homeLabel();$('#homeList').hidden=true});
 
+$('#scanBtn').onclick=()=>{const l=$('#scanList');l.hidden=false;l.innerHTML='<span class="note" style="padding:0">Scanning… a few seconds</span>';if(A.scanTv)A.scanTv();else window.onTvs([])};
+window.onTvs=list=>{$('#scanList').innerHTML=list.length?list.map(p=>`<button class="ghost btn" data-ip="${p}">${p}</button>`).join(''):'<span class="note" style="padding:0">No TV found. Is the TV on, on the same Wi-Fi, with Network debugging on?</span>'};
+$('#scanList').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('#ip').value=b.dataset.ip;A.setIp(b.dataset.ip);$('#scanList').hidden=true});
+
 /* connection status */
 let last='',since=Date.now();
 function poll(){
-  const s=A.status();if(s!==last){last=s;since=Date.now()}
-  let t,c;
+  const s=A.status();let t,c;
   if(s==='ready'){t=(A.mode&&A.mode()==='slow')?'Connected · slow':'Connected';c='ok'}
   else if(s==='error'){t='Offline · tap to retry';c='err'}
-  else{t=Date.now()-since>3500?'Allow on your TV…':'Connecting…';c='wait'}
+  else if(s==='waiting'){t='Allow on your TV…';c='wait'}
+  else if(s==='scanning'){t='Looking for your TV…';c='wait'}
+  else{t='Connecting…';c='wait'}
   $('#st').textContent=t;$('#chip').dataset.s=c;
+  if(document.body.classList.contains('open')&&A.lastError)$('#err').textContent=A.lastError();
 }
 $('#chip').addEventListener('click',()=>A.retry());
 setInterval(poll,600);poll();
