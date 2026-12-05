@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark" data-lite="false" data-anim="true">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>TV Remote</title>
+<style>
+:root{
+  --pop:cubic-bezier(.34,1.45,.64,1);--slide:cubic-bezier(.32,.72,0,1);
+  --k:1;--blur:24px;--panel:.7;--fs:1;--hover:.03;
+  --a1:#8b6cff;--a2:#27d3f0;--a1rgb:139,108,255;
+  --rl:calc(30px*var(--k));--rm:calc(20px*var(--k));
+  --acc:linear-gradient(135deg,var(--a1),var(--a2));
+}
+html[data-theme=light]{
+  --bg1:#eef4ff;--bg2:#e0e9fb;--b1:139,108,255;--b2:39,211,240;--ba:.24;
+  --txt:#161927;--mut:#687089;--surf:255,255,255;
+  --g1:rgba(255,255,255,.66);--g2:rgba(255,255,255,.24);--gb:rgba(255,255,255,.8);
+  --hi:rgba(255,255,255,.95);--sh:rgba(52,72,140,.17);--shine:rgba(255,255,255,.75);
+  --hl:rgba(70,90,190,.10);--fld:rgba(255,255,255,.6);
+}
+html[data-theme=dark]{
+  --bg1:#0a0e20;--bg2:#05060f;--b1:122,92,255;--b2:30,190,225;--ba:.22;
+  --txt:#eef1fc;--mut:#8a92ac;--surf:24,30,56;
+  --g1:rgba(255,255,255,.13);--g2:rgba(255,255,255,.03);--gb:rgba(255,255,255,.16);
+  --hi:rgba(255,255,255,.30);--sh:rgba(0,0,0,.55);--shine:rgba(255,255,255,.16);
+  --hl:rgba(255,255,255,.12);--fld:rgba(255,255,255,.07);
+}
+html[data-theme=black]{
+  --bg1:#000;--bg2:#000;--b1:0,0,0;--b2:0,0,0;--ba:0;
+  --txt:#f1f2f6;--mut:#7d8294;--surf:10,10,12;
+  --g1:rgba(255,255,255,.07);--g2:rgba(255,255,255,.02);--gb:rgba(255,255,255,.09);
+  --hi:rgba(255,255,255,.12);--sh:rgba(0,0,0,0);--shine:rgba(255,255,255,0);
+  --hl:rgba(255,255,255,.10);--fld:rgba(255,255,255,.05);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;margin:0}
+html{font-size:calc(16px*var(--fs))}
+html,body{height:100%}
+body{font-family:Inter,-apple-system,"SF Pro Display",system-ui,Roboto,sans-serif;color:var(--txt);
+  background:var(--bg1);overflow-x:hidden;-webkit-user-select:none;user-select:none}
+.bg{position:fixed;inset:0;z-index:-1;background:
+  radial-gradient(60% 38% at 14% 8%,rgba(var(--b1),var(--ba)),transparent 70%),
+  radial-gradient(55% 38% at 92% 38%,rgba(var(--b2),var(--ba)),transparent 70%),
+  radial-gradient(70% 42% at 28% 102%,rgba(var(--b1),calc(var(--ba)*.8)),transparent 70%),
+  linear-gradient(160deg,var(--bg1),var(--bg2))}
+svg.i{width:1.3rem;height:1.3rem;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:none}
+.lab{font-size:.64rem;letter-spacing:.16em;text-transform:uppercase;color:var(--mut);font-weight:500}
+
+/* glass */
+.glass{position:relative;isolation:isolate;background:linear-gradient(135deg,var(--g1),var(--g2));
+  -webkit-backdrop-filter:blur(var(--blur)) saturate(155%);backdrop-filter:blur(var(--blur)) saturate(155%);
+  border:1px solid var(--gb);box-shadow:inset 1px 1px 0 var(--hi),0 10px 28px var(--sh)}
+.glass::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
+  background:radial-gradient(90% 70% at 0% 0%,var(--shine),transparent 42%)}
+.strong{background:linear-gradient(135deg,rgba(var(--surf),var(--panel)),rgba(var(--surf),calc(var(--panel) - .2)))}
+.panel .glass{-webkit-backdrop-filter:none;backdrop-filter:none}
+html[data-lite=true] .glass{-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:inset 1px 1px 0 var(--hi)}
+html[data-lite=true] .strong{background:linear-gradient(135deg,rgba(var(--surf),.92),rgba(var(--surf),.82))}
+html[data-lite=true] .bg{background:linear-gradient(160deg,var(--bg1),var(--bg2))}
+html[data-lite=true] .ok,html[data-lite=true] .pill{box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
+
+/* press + hover */
+.btn{transition:transform .45s var(--pop),background .25s,color .25s}
+@media(hover:hover){.btn:hover{transform:scale(calc(1 + var(--hover)))}}
+.btn.down{transform:scale(.9);transition-duration:.12s}
+
+/* layout */
+#app{min-height:100dvh;display:flex;flex-direction:column;justify-content:center;gap:.85rem;max-width:430px;margin:0 auto;
+  padding:calc(env(safe-area-inset-top,0px) + .9rem) 1.1rem calc(env(safe-area-inset-bottom,0px) + 1rem)}
+.rise{animation:rise .7s var(--slide) both;animation-delay:calc(var(--i)*70ms + 650ms)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+header{display:flex;align-items:center;gap:.6rem}
+header .t{flex:1}
+header h1{font-size:1.45rem;font-weight:600;letter-spacing:-.025em;line-height:1.1}
+.ibtn{width:2.75rem;height:2.75rem;border-radius:50%;display:grid;place-items:center;flex:none}
+.chip{display:flex;align-items:center;gap:.45rem;padding:.5rem .8rem;border-radius:999px;font-size:.7rem;color:var(--mut);max-width:11rem}
+.chip span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:.5rem;height:.5rem;border-radius:50%;background:var(--mut);flex:none}
+.chip[data-s=ok] .dot{background:var(--acc)}
+.chip[data-s=wait] .dot{animation:pulse 1.4s ease-in-out infinite}
+.chip[data-s=err] .dot{background:#d9876f}
+@keyframes pulse{50%{opacity:.3}}
+
+.panel{border-radius:var(--rl);padding:.95rem 1rem 1.15rem;display:flex;flex-direction:column;gap:.7rem;overflow:hidden}
+.toprow{display:flex;align-items:center;justify-content:space-between}
+.dpad{position:relative;width:min(68vw,16rem);aspect-ratio:1;margin:0 auto;border-radius:50%}
+.dk{position:absolute;width:26%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;color:var(--mut)}
+.dk svg{width:1.6rem;height:1.6rem}
+.dk.down{background:var(--hl);color:var(--txt)}
+.u{left:37%;top:4%}.d{left:37%;bottom:4%}.l{left:4%;top:37%}.r{right:4%;top:37%}
+.ok{position:absolute;left:31%;top:31%;width:38%;aspect-ratio:1;border-radius:50%;background:var(--acc);color:#fff;
+  font-size:1rem;font-weight:600;letter-spacing:.14em;display:grid;place-items:center;overflow:hidden;
+  box-shadow:0 10px 26px rgba(var(--a1rgb),.38),inset 0 1px 0 rgba(255,255,255,.55)}
+.ok::after{content:"";position:absolute;inset:0;background:radial-gradient(90% 70% at 20% 0%,rgba(255,255,255,.4),transparent 45%);pointer-events:none}
+
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:.7rem}
+.tile{border-radius:var(--rm);height:4.4rem;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.28rem}
+.tile span{font-size:.58rem;letter-spacing:.15em;text-transform:uppercase;color:var(--mut)}
+.bar{display:flex;border-radius:999px;padding:.3rem;gap:.3rem;align-items:center}
+.bar button{flex:1;height:2.8rem;border-radius:999px;display:grid;place-items:center}
+.bar button.down{background:var(--hl)}
+.bar .mid{flex:none;width:4.6rem;text-align:center}
+.vrow{display:grid;grid-template-columns:1fr auto;gap:.7rem}
+.vrow .bar{padding:.3rem}
+.vrow .ibtn{width:3.4rem;height:3.4rem}
+
+/* splash */
+#splash{position:fixed;inset:0;z-index:50;display:grid;place-items:center;background:var(--bg1);transition:opacity .8s var(--slide)}
+#splash.hide{opacity:0;pointer-events:none}
+.logo{display:flex;flex-direction:column;align-items:center;gap:.9rem;animation:rise .9s var(--slide) both}
+.mark{width:4.4rem;height:4.4rem;border-radius:1.5rem;display:grid;place-items:center;background:var(--acc);color:#fff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.5)}
+.mark svg{width:2rem;height:2rem}
+
+/* settings sheet */
+#scrim{position:fixed;inset:0;background:rgba(0,0,0,.38);opacity:0;pointer-events:none;transition:opacity .45s var(--slide);z-index:20}
+#sheet{position:fixed;left:0;right:0;bottom:0;height:88dvh;max-width:430px;margin:0 auto;z-index:21;
+  border-radius:var(--rl) var(--rl) 0 0;transform:translateY(106%);transition:transform .6s var(--slide);
+  display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom,0px)}
+body.open #scrim{opacity:1;pointer-events:auto}
+body.open #sheet{transform:none}
+#sheet button{touch-action:manipulation}
+.sh{display:flex;align-items:center;justify-content:space-between;padding:1.1rem 1.1rem .6rem 1.3rem}
+.sh h2{font-size:1.3rem;font-weight:600;letter-spacing:-.02em}
+.scroll{overflow-y:auto;padding:.3rem 1rem 1.4rem;display:flex;flex-direction:column;gap:1.05rem;touch-action:pan-y}
+.grp>.lab{display:block;margin:0 .4rem .5rem}
+.card{border-radius:var(--rm);overflow:hidden;-webkit-backdrop-filter:none;backdrop-filter:none}
+body.open .card{animation:rise .6s var(--slide) both;animation-delay:calc(var(--i)*60ms + 150ms)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:.75rem 1rem;min-height:3.2rem}
+.row+.row{border-top:1px solid var(--gb)}
+.rl{font-size:.9rem;font-weight:500}
+.note{font-size:.72rem;color:var(--mut);line-height:1.45;padding:.1rem 1rem .85rem}
+.seg{display:flex;padding:.2rem;border-radius:999px;border:1px solid var(--gb);gap:.1rem}
+.seg button{padding:.36rem .75rem;border-radius:999px;font-size:.78rem;color:var(--mut);transition:background .3s var(--slide),color .3s}
+.seg button.on{background:var(--acc);color:#fff}
+.sw{width:3.2rem;height:1.95rem;border-radius:999px;background:rgba(120,125,150,.38);position:relative;flex:none;transition:background .3s}
+.sw i{position:absolute;top:.15rem;left:.15rem;width:1.65rem;height:1.65rem;border-radius:50%;background:#fff;
+  box-shadow:0 2px 6px rgba(0,0,0,.3);transition:transform .5s var(--pop)}
+.sw.on{background:var(--acc)}.sw.on i{transform:translateX(1.25rem)}
+.sws{display:flex;gap:.6rem}
+.sws button{width:1.7rem;height:1.7rem;border-radius:50%;transition:transform .45s var(--pop),box-shadow .3s}
+.sws button.on{transform:scale(1.15);box-shadow:0 0 0 2px rgb(var(--surf)),0 0 0 3.5px var(--txt)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:8.5rem;height:.3rem;border-radius:9px;outline:none;
+  background:linear-gradient(90deg,var(--a1),var(--a2)) 0 0/var(--p,50%) 100% no-repeat,rgba(120,125,150,.32)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:1.45rem;height:1.45rem;border-radius:50%;background:#fff;
+  box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.in{flex:1;min-width:0;padding:.55rem .85rem;border-radius:999px;border:1px solid var(--gb);background:var(--fld);color:var(--txt);
+  font:inherit;font-size:.9rem;outline:none;-webkit-user-select:text;user-select:text}
+.pill{padding:.58rem 1.05rem;border-radius:999px;background:var(--acc);color:#fff;font-weight:600;font-size:.82rem;
+  box-shadow:0 8px 20px rgba(var(--a1rgb),.3),inset 0 1px 0 rgba(255,255,255,.45)}
+.ghost{padding:.55rem 1rem;border-radius:999px;border:1px solid var(--gb);font-size:.82rem;color:var(--mut)}
+html[data-anim=false] *{transition:none!important;animation:none!important}
+</style>
+</head>
+<body>
+<div class="bg"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="up" viewBox="0 0 24 24"><polyline points="6 15 12 9 18 15"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+  <symbol id="left" viewBox="0 0 24 24"><polyline points="15 6 9 12 15 18"/></symbol>
+  <symbol id="right" viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></symbol>
+  <symbol id="power" viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2.5" x2="12" y2="12"/></symbol>
+  <symbol id="home" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></symbol>
+  <symbol id="back" viewBox="0 0 24 24"><path d="M19 12H5"/><polyline points="11 6 5 12 11 18"/></symbol>
+  <symbol id="menu" viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="14" y2="17"/></symbol>
+  <symbol id="input" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></symbol>
+  <symbol id="rew" viewBox="0 0 24 24"><polygon points="11 18 3 12 11 6"/><polygon points="21 18 13 12 21 6"/></symbol>
+  <symbol id="ff" viewBox="0 0 24 24"><polygon points="13 18 21 12 13 6"/><polygon points="3 18 11 12 3 6"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><polygon points="7 4.5 19 12 7 19.5"/></symbol>
+  <symbol id="plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+  <symbol id="minus" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+  <symbol id="mute" viewBox="0 0 24 24"><polygon points="11 5 6 9 3 9 3 15 6 15 11 19"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></symbol>
+  <symbol id="tv" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="13" rx="3"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></symbol>
+</svg>
+
+<div id="splash"><div class="logo"><div class="mark"><svg class="i"><use href="#tv"/></svg></div><div class="lab">Mi TV Remote</div></div></div>
+
+<main id="app">
+  <header class="rise" style="--i:0">
+    <div class="t"><div class="lab">Mi TV</div><h1>Remote</h1></div>
+    <button class="chip glass btn" id="chip" data-s="wait"><i class="dot"></i><span id="st">Connecting…</span></button>
+    <button class="ibtn glass btn" id="openSet" aria-label="Settings"><svg class="i"><use href="#sliders"/></svg></button>
+  </header>
+
+  <section class="panel glass strong rise" style="--i:1">
+    <div class="toprow">
+      <button class="ibtn glass btn" data-k="26" aria-label="Power"><svg class="i"><use href="#power"/></svg></button>
+      <span class="lab">Navigate</span>
+      <button class="ibtn glass btn" data-k="178" aria-label="Input"><svg class="i"><use href="#input"/></svg></button>
+    </div>
+    <div class="dpad glass">
+      <button class="dk u btn" data-k="19" data-rep aria-label="Up"><svg class="i"><use href="#up"/></svg></button>
+      <button class="dk l btn" data-k="21" data-rep aria-label="Left"><svg class="i"><use href="#left"/></svg></button>
+      <button class="dk r btn" data-k="22" data-rep aria-label="Right"><svg class="i"><use href="#right"/></svg></button>
+      <button class="dk d btn" data-k="20" data-rep aria-label="Down"><svg class="i"><use href="#down"/></svg></button>
+      <button class="ok btn" data-k="23">OK</button>
+    </div>
+  </section>
+
+  <section class="tiles rise" style="--i:2">
+    <button class="tile glass btn" data-k="4"><svg class="i"><use href="#back"/></svg><span>Back</span></button>
+    <button class="tile glass btn" data-k="3"><svg class="i"><use href="#home"/></svg><span>Home</span></button>
+    <button class="tile glass btn" data-k="82"><svg class="i"><use href="#menu"/></svg><span>Menu</span></button>
+  </section>
+
+  <section class="bar glass rise" style="--i:3">
+    <button class="btn" data-k="89" aria-label="Rewind"><svg class="i"><use href="#rew"/></svg></button>
+    <button class="btn" data-k="85" aria-label="Play or pause"><svg class="i"><use href="#play"/></svg></button>
+    <button class="btn" data-k="90" aria-label="Fast forward"><svg class="i"><use href="#ff"/></svg></button>
+  </section>
+
+  <section class="vrow rise" style="--i:4">
+    <div class="bar glass">
+      <button class="btn" data-k="25" data-rep aria-label="Volume down"><svg class="i"><use href="#minus"/></svg></button>
+      <span class="lab mid">Volume</span>
+      <button class="btn" data-k="24" data-rep aria-label="Volume up"><svg class="i"><use href="#plus"/></svg></button>
+    </div>
+    <button class="ibtn glass btn" data-k="164" aria-label="Mute"><svg class="i"><use href="#mute"/></svg></button>
+  </section>
+</main>
+
+<div id="scrim"></div>
+<aside id="sheet" class="glass strong" aria-hidden="true">
+  <div class="sh"><h2>Settings</h2><button class="ibtn glass btn" id="closeSet" aria-label="Close"><svg class="i"><use href="#close"/></svg></button></div>
+  <div class="scroll">
+    <div class="grp"><span class="lab">TV connection</span>
+      <div class="card glass" style="--i:0">
+        <div class="row"><input class="in" id="ip" inputmode="decimal" autocomplete="off" placeholder="192.168.1.4"><button class="pill btn" id="conn">Connect</button></div>
+        <div class="note">First time only: the TV asks to allow this phone. Plug in a USB mouse, tick “Always allow”, then click OK.</div>
+      </div>
+    </div>
+    <div class="grp"><span class="lab">Appearance</span>
+      <div class="card glass" style="--i:1">
+        <div class="row"><span class="rl">Theme</span><div class="seg" data-key="theme"><button data-v="auto">Auto</button><button data-v="light">Light</button><button data-v="dark">Dark</button></div></div>
+        <div class="row"><span class="rl">OLED black</span><button class="sw" data-key="oled" role="switch"><i></i></button></div>
+        <div class="row"><span class="rl">Accent</span><div class="sws" id="sws"></div></div>
+        <div class="row"><span class="rl">Text size</span><input type="range" data-key="fs" min=".9" max="1.25" step=".01"></div>
+      </div>
+    </div>
+    <div class="grp"><span class="lab">Glass</span>
+      <div class="card glass" style="--i:2">
+        <div class="row"><span class="rl">Corner roundness</span><input type="range" data-key="k" min=".5" max="1.5" step=".05"></div>
+        <div class="row"><span class="rl">Glass blur</span><input type="range" data-key="blur" min="0" max="40" step="1"></div>
+        <div class="row"><span class="rl">Panel opacity</span><input type="range" data-key="panel" min=".3" max=".95" step=".01"></div>
+        <div class="row"><span class="rl">Hover strength</span><input type="range" data-key="hover" min="0" max=".08" step=".005"></div>
+      </div>
+    </div>
+    <div class="grp"><span class="lab">Behaviour</span>
+      <div class="card glass" style="--i:3">
+        <div class="row"><span class="rl">Animations</span><button class="sw" data-key="anim" role="switch"><i></i></button></div>
+        <div class="row"><span class="rl">Lite mode (old devices)</span><button class="sw" data-key="lite" role="switch"><i></i></button></div>
+        <div class="row"><span class="rl">Haptics</span><button class="sw" data-key="haptic" role="switch"><i></i></button></div>
+      </div>
+    </div>
+    <button class="ghost btn" id="reset">Reset to defaults</button>
+  </div>
+</aside>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const A=window.Android||{press(c){console.log('key',c)},status:()=>'ready',getIp:()=>'192.168.1.4',setIp(){},retry(){},
+  systemDark:()=>matchMedia('(prefers-color-scheme: dark)').matches,setChrome(){}};
+const DEF={theme:'auto',oled:false,acc:0,k:1,blur:24,panel:.7,fs:1,hover:.03,anim:true,lite:false,haptic:true};
+const ACC=[['#8b6cff','#27d3f0'],['#ff6b9a','#ffb15c'],['#3ddc97','#3b82f6'],['#ff8a4c','#ff4d8d'],['#c4c8d6','#8087a0']];
+let S;try{S=Object.assign({},DEF,JSON.parse(localStorage.getItem('tvr')||'{}'))}catch(e){S=Object.assign({},DEF)}
+const hexRgb=h=>{const n=parseInt(h.slice(1),16);return[n>>16&255,n>>8&255,n&255].join(',')};
+
+$('#sws').innerHTML=ACC.map((a,i)=>`<button data-i="${i}" style="background:linear-gradient(135deg,${a[0]},${a[1]})" aria-label="Accent ${i+1}"></button>`).join('');
+
+function sync(){
+  $$('.seg').forEach(g=>g.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===String(S[g.dataset.key]))));
+  $$('.sw').forEach(s=>s.classList.toggle('on',!!S[s.dataset.key]));
+  $$('#sws button').forEach(b=>b.classList.toggle('on',+b.dataset.i===S.acc));
+  $$('input[type=range]').forEach(r=>{r.value=S[r.dataset.key];r.style.setProperty('--p',((r.value-r.min)/(r.max-r.min)*100)+'%')});
+}
+function apply(){
+  const dark=S.theme==='dark'||(S.theme==='auto'&&!!A.systemDark());
+  const th=dark?(S.oled?'black':'dark'):'light';
+  const r=document.documentElement,st=r.style,a=ACC[S.acc]||ACC[0];
+  r.dataset.theme=th;r.dataset.lite=S.lite;r.dataset.anim=S.anim;
+  st.setProperty('--a1',a[0]);st.setProperty('--a2',a[1]);st.setProperty('--a1rgb',hexRgb(a[0]));
+  st.setProperty('--k',S.k);st.setProperty('--blur',S.blur+'px');st.setProperty('--panel',S.panel);
+  st.setProperty('--fs',S.fs);st.setProperty('--hover',S.hover);
+  A.setChrome({light:'#E9F0FD',dark:'#070A16',black:'#000000'}[th],dark);
+  try{localStorage.setItem('tvr',JSON.stringify(S))}catch(e){}
+  sync();
+}
+
+/* remote buttons: react on touch, hold to repeat */
+$$('[data-k]').forEach(b=>{
+  const code=+b.dataset.k,rep=b.hasAttribute('data-rep');let t,iv;
+  const down=e=>{e.preventDefault();b.classList.add('down');A.press(code,!!S.haptic);
+    if(rep)t=setTimeout(()=>{iv=setInterval(()=>A.press(code,false),150)},420)};
+  const up=()=>{b.classList.remove('down');clearTimeout(t);clearInterval(iv)};
+  b.addEventListener('pointerdown',down);
+  ['pointerup','pointercancel','pointerleave'].forEach(n=>b.addEventListener(n,up));
+  b.addEventListener('contextmenu',e=>e.preventDefault());
+});
+
+/* settings */
+const openSheet=()=>{document.body.classList.add('open');$('#ip').value=A.getIp()};
+const closeSheet=()=>document.body.classList.remove('open');
+$('#openSet').onclick=openSheet;$('#closeSet').onclick=closeSheet;$('#scrim').onclick=closeSheet;
+window.__back=()=>{if(document.body.classList.contains('open')){closeSheet();return true}return false};
+$('#conn').onclick=()=>{A.setIp($('#ip').value);closeSheet()};
+$('#reset').onclick=()=>{S=Object.assign({},DEF);apply()};
+document.addEventListener('click',e=>{
+  const g=e.target.closest('.seg button');if(g){S[g.parentNode.dataset.key]=g.dataset.v;apply();return}
+  const s=e.target.closest('.sw');if(s){S[s.dataset.key]=!S[s.dataset.key];apply();return}
+  const c=e.target.closest('#sws button');if(c){S.acc=+c.dataset.i;apply()}
+});
+$$('input[type=range]').forEach(r=>r.addEventListener('input',()=>{S[r.dataset.key]=+r.value;apply()}));
+['pointerdown','pointerup','pointercancel','pointerleave'].forEach(n=>$$('#sheet .btn').forEach(b=>b.addEventListener(n,e=>b.classList.toggle('down',n==='pointerdown'))));
+
+/* connection status */
+let last='',since=Date.now();
+function poll(){
+  const s=A.status();if(s!==last){last=s;since=Date.now()}
+  let t,c;
+  if(s==='ready'){t='Connected';c='ok'}
+  else if(s==='error'){t='Offline · tap to retry';c='err'}
+  else{t=Date.now()-since>3500?'Allow on your TV…':'Connecting…';c='wait'}
+  $('#st').textContent=t;$('#chip').dataset.s=c;
+}
+$('#chip').addEventListener('click',()=>A.retry());
+setInterval(poll,600);poll();
+
+apply();
+setTimeout(()=>$('#splash').classList.add('hide'),950);
+setTimeout(()=>$('#splash').remove(),1900);
+</script>
+</body>
+</html>
